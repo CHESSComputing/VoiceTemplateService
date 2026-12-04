@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceService - {{.Source}}</title>
+<style>
+:root{--bg:#f7f7f9;--fg:#1b1b1f;--card:#fff;--muted:#6b6b76;--accent:#2f6fed;--border:#e2e2e8;--ok:#1a8a4a;--bad:#c93030;--active:#fff6d6}
+@media (prefers-color-scheme:dark){:root{--bg:#141418;--fg:#ececf1;--card:#1d1d23;--muted:#9a9aa6;--accent:#6c9cff;--border:#2d2d36;--ok:#4cc07f;--bad:#ff7070;--active:#2e2a14}}
+/* ---- Layout knobs: adjust these to tune the page ---- */
+:root{
+  --page-max:1600px;   /* maximum width of the whole page */
+  --tpl-col:1fr;       /* template column   (1fr + 1fr = 50% / 50%) */
+  --voice-col:1fr;     /* voice session column (try 2fr + 3fr for 40% / 60%) */
+  --col-gap:20px;      /* space between the two columns */
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:var(--page-max);margin:0 auto;padding:24px 16px}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+h1{margin:0 0 4px}
+.muted{color:var(--muted)}
+.grid{display:grid;grid-template-columns:minmax(0,var(--tpl-col)) minmax(0,var(--voice-col));gap:var(--col-gap);margin-top:16px}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px}
+pre,textarea{font:13px/1.45 ui-monospace,monospace;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;margin:0;color:var(--fg)}
+textarea{width:100%;min-height:260px;resize:vertical}
+#mic{width:100%;font-size:18px;padding:16px;border-radius:12px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+#mic.on{background:var(--bad)}
+button.sec{background:transparent;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px}
+button.pri{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;cursor:pointer;font-size:15px}
+#status{margin:14px 0 4px;font-weight:600;display:flex;align-items:center;gap:8px;min-height:28px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.dot.speak{background:var(--accent);animation:p 1s infinite}
+.dot.listen{background:var(--bad);animation:p .8s infinite}
+@keyframes p{50%{opacity:.25}}
+#heard{min-height:24px}
+ol{padding:0;margin:12px 0 0;list-style:none}
+li.f{display:flex;justify-content:space-between;gap:12px;padding:6px 10px;border-radius:8px;border:1px solid transparent}
+li.f.active{background:var(--active);border-color:var(--border)}
+li.f .v{color:var(--ok);text-align:right;word-break:break-word}
+li.f .t{color:var(--muted);font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+input[type=text],input[type=number],select{padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:14px}
+#typed{display:flex;gap:8px;margin-top:12px}
+#typed input{flex:1}
+#result{display:none;margin-top:20px}
+.warn{color:var(--bad)}
+#log{max-height:200px;overflow:auto;font-size:12px;white-space:pre-wrap;margin-top:6px}
+</style>
+</head>
+<body data-fields="{{.FieldsJSON}}">
+<main>
+  <header>
+    <div><h1>🎙️ VoiceService</h1><span class="muted">Template: {{.Source}}</span></div>
+    <a href="/" class="muted">← templates</a>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h3 style="margin-top:0">Template</h3>
+      <pre id="tpl">{{.TemplatePretty}}</pre>
+    </section>
+
+    <section class="card">
+      <button id="mic" type="button">Start voice session</button>
+      <input type="hidden" id="lang" value="en-US">
+      <!--
+      <div class="row">
+        <label class="muted" for="lang">Language</label>
+        <select id="lang">
+          <option value="en-US">English (US)</option>
+          <option value="en-GB">English (UK)</option>
+          <option value="es-ES">Español</option>
+          <option value="fr-FR">Français</option>
+          <option value="de-DE">Deutsch</option>
+          <option value="ru-RU">Русский</option>
+        </select>
+      </div>
+      -->
+      <div class="row">
+        <label class="muted" for="timeout">Wait for answer (sec, 0 = forever)</label>
+        <input type="number" id="timeout" min="0" max="3600" step="1" value="{{.Timeout}}" style="width:90px">
+      </div>
+      <div id="status"><span class="dot" id="dot"></span><span id="statusText">Ready</span></div>
+      <div id="heard" class="muted"></div>
+      <p id="support" class="warn" style="display:none">Speech recognition is not supported in this browser (use Chrome, Edge or Safari). You can still type answers below.</p>
+      <form id="typed" autocomplete="off">
+        <input type="text" id="typedInput" placeholder="…or type an answer and press Enter">
+        <button class="sec" type="submit">Send</button>
+      </form>
+      <details id="dbg" open style="margin-top:12px">
+        <summary class="muted">Event log <span style="font-size:12px">(session <code id="sid"></code>)</span></summary>
+        <pre id="log"></pre>
+      </details>
+      <ol id="progress"></ol>
+      <p class="muted" style="font-size:13px">Say <b>skip</b> to use the value from the template, <b>repeat</b> to hear it again. For lists, say items one by one and finish with <b>done</b>. If the wait time runs out, the field gets its default (0, 0.0, false, "" or []).</p>
+    </section>
+  </div>
+
+  <section class="card" id="result">
+    <h3 style="margin-top:0">Filled record</h3>
+    <p class="muted">You can edit the JSON before downloading.</p>
+    <textarea id="out" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="pri" id="download" type="button">⬇ Download JSON</button>
+      <button class="sec" id="copy" type="button">Copy</button>
+      <button class="sec" id="again" type="button">Start over</button>
+      <span id="outErr" class="warn"></span>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const fields = JSON.parse(document.body.dataset.fields);
+  const $ = (id) => document.getElementById(id);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const synth = window.speechSynthesis;
+
+  let abortFlag = false;
+  let running = false;
+  let currentRec = null;
+  let typedResolve = null;
+  let answers = [];
+  let lastSource = "voice";
+  let micDisabled = false; // set after repeated network errors: typed answers only
+  let netFails = 0;
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  let sid = newId();
+
+  function log(msg) {
+    const el = $("log");
+    const t = new Date().toISOString().slice(11, 19);
+    el.textContent += t + "  " + msg + "\n";
+    const lines = el.textContent.split("\n");
+    if (lines.length > 200) el.textContent = lines.slice(-200).join("\n");
+    el.scrollTop = el.scrollHeight;
+  }
+  // Fire-and-forget report to the Go server; the result is shown in the event log.
+  async function post(path, body, label) {
+    try {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      });
+      log("server <- " + label + ": HTTP " + r.status);
+    } catch (e) {
+      log("server <- " + label + " FAILED: " + e.message);
+    }
+  }
+
+  if (!SR) $("support").style.display = "block";
+
+  // ---------- helpers ----------
+  const lang = () => $("lang").value;
+  const humanize = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\-]+/g, " ");
+  const labelOf = (f) => f.path.map(humanize).join(", ");
+  const norm = (s) => s.trim().toLowerCase().replace(/[.!?,]+$/g, "");
+  const typeName = (t) => ({ int: "whole number", float: "number", bool: "yes or no", string: "text" }[t] || t);
+  const typeHint = (t) => ({ int: "Say a whole number.", float: "Say a number.", bool: "Say yes or no.", string: "" }[t] || "");
+
+  function setStatus(text, mode) {
+    $("statusText").textContent = text;
+    $("dot").className = "dot " + (mode || "");
+  }
+  const showValue = (v) => (v === null || v === undefined ? "(skipped)" : Array.isArray(v) ? v.join(", ") : String(v));
+
+  // ---------- number parsing (digits or English words) ----------
+  const SMALL = { zero:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10,
+    eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19 };
+  const TENS = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 };
+
+  function wordsToInt(tokens) {
+    let total = 0, cur = 0, seen = false;
+    for (const t of tokens) {
+      if (t in SMALL) { cur += SMALL[t]; seen = true; }
+      else if (t in TENS) { cur += TENS[t]; seen = true; }
+      else if (t === "hundred") { cur = (cur || 1) * 100; seen = true; }
+      else if (t === "thousand") { total += (cur || 1) * 1000; cur = 0; seen = true; }
+      else if (t === "million") { total += (cur || 1) * 1000000; cur = 0; seen = true; }
+      else return NaN;
+    }
+    return seen ? total + cur : NaN;
+  }
+
+  function parseNumber(text) {
+    let t = norm(text).replace(/,/g, "").replace(/\s+/g, " ");
+    if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+    let neg = false;
+    let tokens = t.replace(/-/g, " ").split(" ").filter((x) => x && x !== "and");
+    if (tokens[0] === "minus" || tokens[0] === "negative") { neg = true; tokens = tokens.slice(1); }
+    let n;
+    const p = tokens.indexOf("point");
+    if (p >= 0) {
+      const whole = p === 0 ? 0 : wordsToInt(tokens.slice(0, p));
+      const digits = tokens.slice(p + 1).map((d) => (d in SMALL && SMALL[d] < 10 ? String(SMALL[d]) : /^\d$/.test(d) ? d : "x")).join("");
+      n = /^\d+$/.test(digits) ? Number(whole + "." + digits) : NaN;
+    } else {
+      n = wordsToInt(tokens);
+    }
+    return neg ? -n : n;
+  }
+
+  function parseValue(type, text) {
+    const t = text.trim();
+    if (type === "string") return t ? { ok: true, value: t } : { ok: false };
+    if (type === "bool") {
+      const l = norm(t);
+      if (/^(yes|yeah|yep|yup|true|correct|sure|ok|okay)$/.test(l)) return { ok: true, value: true };
+      if (/^(no|nope|nah|false|incorrect)$/.test(l)) return { ok: true, value: false };
+      return { ok: false };
+    }
+    const n = parseNumber(t);
+    if (Number.isNaN(n) || (type === "int" && !Number.isInteger(n))) return { ok: false };
+    return { ok: true, value: n };
+  }
+
+  // ---------- speech I/O ----------
+  function speak(text) {
+    return new Promise((resolve) => {
+      if (!synth || abortFlag) return resolve();
+      setStatus("Speaking…", "speak");
+      log("speak: " + text);
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang();
+      u.onend = u.onerror = () => resolve();
+      synth.speak(u);
+    });
+  }
+
+  // Resolves with the transcript (or typed text); resolves null when the timeout expires.
+  // timeoutSec <= 0 means wait indefinitely. Recognition is restarted on silence.
+  function listen(timeoutSec) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = null;
+      const finish = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        typedResolve = null;
+        if (currentRec) { const r = currentRec; currentRec = null; try { r.abort(); } catch (e) {} }
+        fn(val);
+      };
+      typedResolve = (txt) => { lastSource = "typed"; finish(resolve, txt); };
+      if (timeoutSec > 0) timer = setTimeout(() => finish(resolve, null), timeoutSec * 1000);
+      if (!SR || micDisabled) return; // typed answers only
+
+      const startRec = () => {
+        if (settled) return;
+        const rec = new SR();
+        currentRec = rec;
+        rec.lang = lang();
+        rec.interimResults = false;
+        rec.continuous = false;
+        rec.maxAlternatives = 1;
+        let got = null;
+        rec.onresult = (e) => { netFails = 0; got = e.results[0][0].transcript; };
+        rec.onerror = (e) => {
+          log("recognition event: " + e.error);
+          if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) {
+            finish(reject, new Error("Microphone unavailable or blocked (" + e.error + "). Allow it in the browser, or type answers."));
+          } else if (e.error === "network" && ++netFails >= 3) {
+            // Chrome cannot reach its speech service: stop hammering it, keep the session alive with typing.
+            micDisabled = true;
+            const msg = "Chrome cannot reach its speech service (network error). Voice input is off for this session - type your answers below.";
+            log(msg);
+            $("support").textContent = msg;
+            $("support").style.display = "block";
+            speak("I can't reach the speech service. Please type your answers.");
+          } // no-speech / aborted / other network: onend decides what to do
+        };
+        rec.onend = () => {
+          if (settled) return;
+          currentRec = null;
+          if (got && got.trim()) { lastSource = "voice"; finish(resolve, got); }
+          else if (!micDisabled) setTimeout(startRec, netFails > 0 ? 1000 * netFails : 150); // silence: keep listening; back off after network errors
+        };
+        try { rec.start(); } catch (e) { setTimeout(startRec, 300); }
+      };
+      startRec();
+    });
+  }
+
+  async function hear(timeoutSec) {
+    if (abortFlag) return null;
+    const label = (left) => (timeoutSec > 0 ? "Listening… " + left + "s left" : "Listening…");
+    setStatus(label(timeoutSec), "listen");
+    const started = Date.now();
+    const iv = timeoutSec > 0
+      ? setInterval(() => setStatus(label(Math.max(0, Math.ceil(timeoutSec - (Date.now() - started) / 1000))), "listen"), 500)
+      : null;
+    try {
+      const text = await listen(timeoutSec);
+      if (text) { $("heard").textContent = "Heard: " + text; log("heard (" + lastSource + "): \"" + text + "\""); }
+      else if (!abortFlag) log("no response within " + timeoutSec + "s");
+      return text;
+    } finally {
+      if (iv) clearInterval(iv);
+    }
+  }
+
+  // ---------- asking ----------
+  const isSkip = (s) => /^(skip|pass|next field)$/.test(norm(s));
+  const isRepeat = (s) => /^(repeat|again|say again|repeat that)$/.test(norm(s));
+  const isDone = (s) => /^(done|finished|finish|that's all|that is all|no more|stop)$/.test(norm(s));
+
+  function getTimeout() {
+    const n = parseInt($("timeout").value, 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+  const defaultFor = (f) => (f.type === "list" ? [] : { int: 0, float: 0, bool: false, string: "" }[f.type]);
+
+  // "skip" uses the value written in the template itself (read from the template shown on the page).
+  const templateValues = (() => {
+    try { return JSON.parse($("tpl").textContent); }
+    catch (e) { log("could not read template values; skip will use type defaults"); return {}; }
+  })();
+  function templateValue(f) {
+    let o = templateValues;
+    for (const k of f.path) {
+      if (o === null || typeof o !== "object" || !Object.prototype.hasOwnProperty.call(o, k)) return undefined;
+      o = o[k];
+    }
+    return o;
+  }
+  function skipValue(f) {
+    const v = templateValue(f);
+    if (v === undefined) return defaultFor(f);
+    return Array.isArray(v) ? v.slice() : v;
+  }
+
+  // returns {value} or undefined when aborted
+  async function askScalar(f) {
+    const label = labelOf(f);
+    const basePrompt = (label + ". " + typeHint(f.type)).trim();
+    let prompt = basePrompt;
+    while (true) {
+      await speak(prompt);
+      if (abortFlag) return undefined;
+      const text = await hear(getTimeout()); // fresh wait window after every prompt
+      if (abortFlag) return undefined;
+      if (text === null) { // timed out
+        const d = defaultFor(f);
+        await speak("No response. Using default for " + label + ".");
+        return { value: d, reason: "timeout", heard: "" };
+      }
+      if (isSkip(text)) {
+        const v = skipValue(f);
+        await speak("Using template value.");
+        return { value: v, reason: "skip", heard: text };
+      }
+      if (isRepeat(text)) { prompt = basePrompt; continue; }
+      const r = parseValue(f.type, text);
+      if (r.ok) {
+        await speak("Got it: " + showValue(r.value));
+        return { value: r.value, reason: lastSource, heard: text };
+      }
+      log("could not parse \"" + text + "\" as " + f.type + ", asking again");
+      prompt = "Sorry, I expected a " + typeName(f.type) + ". Please try again, or say skip.";
+    }
+  }
+
+  async function askList(f, idx) {
+    const label = labelOf(f);
+    const items = [];
+    let ended = "done";
+    await speak(label + ". Say the items one at a time, and say done when you are finished. " + typeHint(f.elemType));
+    while (!abortFlag) {
+      const text = await hear(getTimeout());
+      if (abortFlag) return undefined;
+      if (text === null) { // timed out: close the list with what we have
+        ended = "timeout";
+        await speak("No response. Ending the list for " + label + ".");
+        break;
+      }
+      if (isSkip(text)) {
+        const v = skipValue(f);
+        await speak("Using template value.");
+        return { value: v, reason: "skip", heard: text };
+      }
+      if (isDone(text)) break;
+      if (isRepeat(text)) { await speak("So far: " + (items.length ? items.join(", ") : "nothing")); continue; }
+      const r = parseValue(f.elemType, text);
+      if (!r.ok) { await speak("I expected a " + typeName(f.elemType) + ". Try again, or say done."); continue; }
+      items.push(r.value);
+      setValue(idx, items);
+      await speak(String(r.value));
+    }
+    return { value: items, reason: ended, heard: items.join(", ") };
+  }
+
+  // ---------- JSON output (keeps 0.0 for floats) ----------
+  class Flt { constructor(n) { this.n = n; } }
+  function ser(v, ind) {
+    const pad = "  ".repeat(ind + 1), end = "  ".repeat(ind);
+    if (v instanceof Flt) return Number.isInteger(v.n) ? v.n.toFixed(1) : String(v.n);
+    if (Array.isArray(v)) return v.length ? "[\n" + v.map((x) => pad + ser(x, ind + 1)).join(",\n") + "\n" + end + "]" : "[]";
+    if (v && typeof v === "object") {
+      const ks = Object.keys(v);
+      return ks.length ? "{\n" + ks.map((k) => pad + JSON.stringify(k) + ": " + ser(v[k], ind + 1)).join(",\n") + "\n" + end + "}" : "{}";
+    }
+    return JSON.stringify(v);
+  }
+  function wrapVal(f, v) {
+    if (f.type === "float" && typeof v === "number") return new Flt(v);
+    if (f.type === "list" && f.elemType === "float" && Array.isArray(v)) return v.map((x) => new Flt(x));
+    return v;
+  }
+
+  // ---------- UI ----------
+  function buildProgress() {
+    const ol = $("progress");
+    ol.innerHTML = "";
+    fields.forEach((f, i) => {
+      const li = document.createElement("li");
+      li.className = "f";
+      li.id = "f" + i;
+      const left = document.createElement("span");
+      left.textContent = f.path.join(".");
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = " " + (f.type === "list" ? "list of " + f.elemType : f.type);
+      left.appendChild(t);
+      const v = document.createElement("span");
+      v.className = "v";
+      li.append(left, v);
+      ol.appendChild(li);
+    });
+  }
+  function setActive(i) {
+    document.querySelectorAll("li.f").forEach((li, k) => li.classList.toggle("active", k === i));
+    const el = $("f" + i);
+    if (el) el.scrollIntoView({ block: "nearest" });
+  }
+  function setValue(i, v) { $("f" + i).querySelector(".v").textContent = showValue(v); }
+
+  function buildRecord() {
+    const root = Object.create(null);
+    fields.forEach((f, i) => {
+      let o = root;
+      f.path.slice(0, -1).forEach((k) => {
+        if (!(k in o)) o[k] = Object.create(null);
+        o = o[k];
+      });
+      o[f.path[f.path.length - 1]] = wrapVal(f, answers[i] === undefined ? null : answers[i]);
+    });
+    return root;
+  }
+
+  function showResult() {
+    $("out").value = ser(buildRecord(), 0);
+    $("outErr").textContent = "";
+    $("result").style.display = "block";
+    post("/api/sessions/" + sid + "/record", $("out").value, "final record");
+    $("result").scrollIntoView({ behavior: "smooth" });
+  }
+
+  function setRunning(on) {
+    running = on;
+    $("mic").textContent = on ? "■ Stop" : "🎤 Start voice session";
+    $("mic").classList.toggle("on", on);
+    $("lang").disabled = on;
+  }
+
+  async function run() {
+    abortFlag = false;
+    answers = new Array(fields.length).fill(null);
+    micDisabled = false;
+    netFails = 0;
+    sid = newId();
+    $("sid").textContent = sid;
+    log("session " + sid + " started");
+    $("result").style.display = "none";
+    $("heard").textContent = "";
+    buildProgress();
+    setRunning(true);
+    try {
+      await speak("Starting. There are " + fields.length + " fields to fill. Say skip to keep the template value, or repeat to hear it again.");
+      for (let i = 0; i < fields.length && !abortFlag; i++) {
+        setActive(i);
+        const f = fields[i];
+        const r = f.type === "list" ? await askList(f, i) : await askScalar(f);
+        if (r === undefined) break;
+        answers[i] = r.value;
+        setValue(i, r.value);
+        log("field " + f.path.join(".") + " = " + JSON.stringify(r.value) + " (" + r.reason + ") -> " + (i + 1 < fields.length ? "next field" : "finished"));
+        post("/api/sessions/" + sid + "/answers",
+          { index: i, field: f.path.join("."), type: f.type, heard: r.heard || "", value: r.value, reason: r.reason },
+          "answer " + (i + 1) + "/" + fields.length);
+      }
+      setActive(-1);
+      if (!abortFlag) {
+        setStatus("Done", "");
+        showResult();
+        await speak("All done. Your record is ready to download.");
+      } else {
+        setStatus("Stopped", "");
+      }
+    } catch (e) {
+      setStatus(e.message, "");
+    } finally {
+      setRunning(false);
+      if ($("dot").className !== "dot") setStatus(abortFlag ? "Stopped" : "Done", "");
+    }
+  }
+
+  function stop() {
+    abortFlag = true;
+    if (synth) synth.cancel();
+    if (currentRec) { try { currentRec.abort(); } catch (e) {} }
+    if (typedResolve) typedResolve(null);
+  }
+
+  // ---------- events ----------
+  $("mic").addEventListener("click", () => (running ? stop() : run()));
+
+  $("typed").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("typedInput").value;
+    $("typedInput").value = "";
+    if (v.trim() && typedResolve) {
+      $("heard").textContent = "Typed: " + v;
+      typedResolve(v);
+    }
+  });
+
+  $("download").addEventListener("click", () => {
+    try { JSON.parse($("out").value); } catch (e) { $("outErr").textContent = "Invalid JSON: " + e.message; return; }
+    $("outErr").textContent = "";
+    post("/api/sessions/" + sid + "/record", $("out").value, "downloaded record");
+    const blob = new Blob([$("out").value], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "record-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  $("copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("out").value); $("outErr").textContent = ""; } catch (e) { $("outErr").textContent = "Copy failed"; }
+  });
+  $("again").addEventListener("click", () => { if (!running) run(); });
+
+  $("sid").textContent = sid;
+  log("speech recognition: " + (SR ? "available" : "NOT available - typed answers only"));
+  log("speech synthesis: " + (synth ? "available" : "NOT available"));
+  log("secure context (mic allowed): " + window.isSecureContext);
+  buildProgress();
+})();
+</script>
+</body>
+</html>
