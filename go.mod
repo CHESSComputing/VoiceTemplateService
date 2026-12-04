@@ -3,7 +3,7 @@ module github.com/CHESSComputing/VoiceService
 go 1.27.4
 
 require (
-	github.com/CHESSComputing/golib v0.0.0-00010101000000-000000000000
+	github.com/CHESSComputing/golib v1.3.9
 	github.com/gin-gonic/gin v1.12.0
 )
 
