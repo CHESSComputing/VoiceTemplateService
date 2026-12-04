@@ -176,6 +176,9 @@ the appropriate section should looks like:
 
 ```
 VoiceTemplateService:
+  RecordsDir: /path/records
+  TemplatesDir: /path/templates
+  ResponseTimeout: 30
   WebServer:
     Name: foxden-voice-template-service
     Port: 8087
