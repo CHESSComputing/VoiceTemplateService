@@ -171,7 +171,20 @@ Ways to set the timeout, in priority order:
 Values are clamped to 0 to 3600 seconds. Silence does not count as a failure: the page keeps listening until the timeout expires. The timer restarts after every prompt, including re-prompts after an unparseable answer.
 
 ## Configuration
-Please follow FOXDEN configuration.
+Please follow [FOXDEN configuration](https://chesscomputing.github.io/FOXDEN/docs/configuration.html),
+the appropriate section should looks like:
+
+```
+VoiceTemplateService:
+  WebServer:
+    Name: foxden-voice-template-service
+    Port: 8087
+    Verbose: 0
+    LogFile: /Users/vk/Work/CHESS/FOXDEN/logs/VoiceTemplateService.log
+    LogLongFile: true
+    GinOptions:
+      DisableConsoleColor: true
+```
 
 Browsers only allow microphone access on `https://` pages or on `http://localhost`. To use the service from another machine, serve it over HTTPS, either with `CERT_FILE`/`KEY_FILE` or behind a reverse proxy that terminates TLS.
 
