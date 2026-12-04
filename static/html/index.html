@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceService</title>
+<style>
+:root{--bg:#f7f7f9;--fg:#1b1b1f;--card:#fff;--muted:#6b6b76;--accent:#2f6fed;--border:#e2e2e8;--bad:#c93030}
+@media (prefers-color-scheme:dark){:root{--bg:#141418;--fg:#ececf1;--card:#1d1d23;--muted:#9a9aa6;--accent:#6c9cff;--border:#2d2d36;--bad:#ff7070}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:20px}
+textarea{width:100%;min-height:140px;font:14px ui-monospace,monospace;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg)}
+select{flex:1;min-width:0;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font-size:15px}
+.pick{display:flex;gap:10px;align-items:center}
+.pick button{margin-top:0}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer;margin-top:10px}
+a{color:var(--accent)}
+.err{color:var(--bad);font-weight:600}
+.muted{color:var(--muted)}
+code{background:var(--bg);padding:2px 6px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>🎙️ VoiceService</h1>
+  <p class="muted">Fill a JSON template by talking. Use <code>/create?template=NAME</code> or pass the JSON itself.</p>
+  {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+
+  <div class="card">
+    <h3>Saved templates</h3>
+    {{if .Templates}}
+    <form method="get" action="/create" class="pick">
+      <select name="template" id="tplSelect" aria-label="Saved templates" required>
+        <option value="" selected disabled>Choose a template…</option>
+        {{range .Templates}}<option value="{{.}}">{{.}}</option>{{end}}
+      </select>
+      <button type="submit">Open</button>
+    </form>
+    <p class="muted" style="margin-bottom:0;font-size:14px">Selecting a template opens its voice session.</p>
+    {{else}}
+    <p class="muted" style="margin:0">No saved templates found. Add <code>.json</code> files to the templates directory, or paste one below.</p>
+    {{end}}
+  </div>
+
+  <div class="card">
+    <h3>Paste a template</h3>
+    <form method="get" action="/create">
+      <textarea name="template" placeholder='{"name": "", "age": 0, "tags": ["a"]}'></textarea>
+      <button type="submit">Open voice session</button>
+    </form>
+  </div>
+</main>
+<script>
+(function () {
+  var sel = document.getElementById("tplSelect");
+  if (!sel) return;
+  // Open the chosen template as soon as it is selected.
+  sel.addEventListener("change", function () {
+    if (sel.value) window.location.href = "/create?template=" + encodeURIComponent(sel.value);
+  });
+  // When coming back with the browser's Back button, show the prompt again.
+  window.addEventListener("pageshow", function () { sel.value = ""; });
+})();
+</script>
+</body>
+</html>
